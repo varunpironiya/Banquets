@@ -2189,7 +2189,8 @@
       { id: "venues", label: "Venues", icon: "Building2" },
       { id: "packages", label: "Packages", icon: "Package" },
       { id: "catering-addons", label: "Catering & Add-ons", icon: "Utensils" },
-      { id: "reports", label: "Banquet Reports", icon: "BarChart3" }
+      { id: "reports", label: "Banquet Reports", icon: "BarChart3" },
+      { id: "settings", label: "Settings", icon: "Settings" }
     ];
 
     const INITIAL_NOTIFICATIONS = [
@@ -11290,7 +11291,8 @@
       venues: "Venues",
       packages: "Packages",
       "catering-addons": "Catering & Add-ons",
-      reports: "Reports"
+      reports: "Reports",
+      settings: "Settings"
     };
 
     function WizardStepIndicator({ steps, currentStep, onSelectStep }) {
@@ -13174,6 +13176,491 @@
       );
     }
 
+    function SettingsView({ taxConfig, onShowToast }) {
+      const TABS = [
+        { id: "booking", label: "Booking & Operations" },
+        { id: "financial", label: "Financial Settings" },
+        { id: "catalog", label: "Catalog Management" },
+        { id: "notifications", label: "Notifications" }
+      ];
+      const [activeTab, setActiveTab] = useState("booking");
+
+      // Booking Policies
+      const [defaultHoldDays, setDefaultHoldDays] = useState(7);
+      const [quotationValidityDays, setQuotationValidityDays] = useState(15);
+      const [defaultAdvancePct, setDefaultAdvancePct] = useState(25);
+      const [confirmationRule, setConfirmationRule] = useState("Manual Confirmation");
+
+      // Operational Policies
+      const [turnoverBufferMin, setTurnoverBufferMin] = useState(30);
+      const [setupBufferMin, setSetupBufferMin] = useState(60);
+      const [cleanupBufferMin, setCleanupBufferMin] = useState(30);
+      const [defaultEventHours, setDefaultEventHours] = useState(4);
+
+      const [taxApplicability, setTaxApplicability] = useState("Taxable");
+      const [pricingTaxMode, setPricingTaxMode] = useState("Tax-Exclusive");
+      const [allowBanquetTaxOverride, setAllowBanquetTaxOverride] = useState(false);
+      const [advancePercent, setAdvancePercent] = useState(25);
+      const [minAdvanceAmount, setMinAdvanceAmount] = useState(10000);
+      const [acceptedMethods, setAcceptedMethods] = useState(["Cash", "UPI", "Credit/Debit Card", "Bank Transfer"]);
+      const [cancelChargeType, setCancelChargeType] = useState("Percentage");
+      const [cancelChargeValue, setCancelChargeValue] = useState(20);
+      const [refundPolicyRef, setRefundPolicyRef] = useState("Standard 7-Day Banquet Refund Policy");
+
+      const toggleAcceptedMethod = (m) => {
+        setAcceptedMethods((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
+      };
+
+      // Catalog Management
+      const INITIAL_CATALOG_GROUPS = [
+        {
+          id: "venueTypes",
+          title: "Venue Types",
+          items: ["Banquet Hall", "Outdoor Lawn", "Conference Room", "Terrace / Poolside", "Poolside Mandap"].map((n, i) => ({ id: `vt-${i}`, name: n, active: true }))
+        },
+        {
+          id: "venueFeatures",
+          title: "Venue Features",
+          items: ["AC", "Stage", "Projector", "Valet", "Bridal Suite", "Mandap Ready"].map((n, i) => ({ id: `vf-${i}`, name: n, active: true }))
+        },
+        {
+          id: "packageCategories",
+          title: "Package Categories",
+          items: ["Wedding", "Corporate", "Social", "Haldi / Mehndi"].map((n, i) => ({ id: `pc-${i}`, name: n, active: true }))
+        },
+        {
+          id: "addonCategories",
+          title: "Add-on Categories",
+          items: ["Decor", "Equipment", "Food & Beverage", "Hospitality"].map((n, i) => ({ id: `ac-${i}`, name: n, active: true }))
+        },
+        {
+          id: "eventTypes",
+          title: "Event Types",
+          items: ["Wedding Reception", "Corporate Conference", "Anniversary", "Birthday"].map((n, i) => ({ id: `et-${i}`, name: n, active: true }))
+        }
+      ];
+      const [catalogGroups, setCatalogGroups] = useState(INITIAL_CATALOG_GROUPS);
+      const [addingGroupId, setAddingGroupId] = useState(null);
+      const [newCatName, setNewCatName] = useState("");
+      const [catalogError, setCatalogError] = useState("");
+      const [editingChip, setEditingChip] = useState(null); // { groupId, itemId, value }
+
+      const handleAddCatalogItem = (groupId) => {
+        const trimmed = newCatName.trim();
+        if (!trimmed) {
+          setCatalogError("Category Name is required.");
+          return;
+        }
+        const grp = catalogGroups.find((g) => g.id === groupId);
+        if (grp && grp.items.some((it) => it.name.toLowerCase() === trimmed.toLowerCase())) {
+          setCatalogError(`"${trimmed}" already exists in ${grp.title}.`);
+          return;
+        }
+        setCatalogGroups((prev) =>
+          prev.map((g) =>
+            g.id === groupId
+              ? { ...g, items: [...g.items, { id: `${groupId}-${Date.now()}`, name: trimmed, active: true }] }
+              : g
+          )
+        );
+        setNewCatName("");
+        setCatalogError("");
+        setAddingGroupId(null);
+        onShowToast(`Added "${trimmed}"`);
+      };
+
+      const handleToggleCatalogItem = (groupId, itemId) => {
+        setCatalogGroups((prev) =>
+          prev.map((g) =>
+            g.id === groupId
+              ? { ...g, items: g.items.map((it) => (it.id === itemId ? { ...it, active: !it.active } : it)) }
+              : g
+          )
+        );
+      };
+
+      const handleSaveRenameChip = () => {
+        if (!editingChip) return;
+        const trimmed = editingChip.value.trim();
+        if (!trimmed) return;
+        const grp = catalogGroups.find((g) => g.id === editingChip.groupId);
+        if (grp && grp.items.some((it) => it.id !== editingChip.itemId && it.name.toLowerCase() === trimmed.toLowerCase())) {
+          onShowToast(`"${trimmed}" already exists in ${grp.title}`);
+          return;
+        }
+        setCatalogGroups((prev) =>
+          prev.map((g) =>
+            g.id === editingChip.groupId
+              ? { ...g, items: g.items.map((it) => (it.id === editingChip.itemId ? { ...it, name: trimmed } : it)) }
+              : g
+          )
+        );
+        setEditingChip(null);
+        onShowToast("Category renamed");
+      };
+
+      const [holdAlertHours, setHoldAlertHours] = useState(12);
+      const [paymentReminderDays, setPaymentReminderDays] = useState(3);
+      const [sendClientConfirmation, setSendClientConfirmation] = useState(true);
+      const [sendBeoAlerts, setSendBeoAlerts] = useState(true);
+
+      const handleSave = (e) => {
+        e.preventDefault();
+        onShowToast("Banquet settings saved");
+      };
+
+      return (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-[22px] font-bold tracking-tight text-[#1A150D] leading-tight">Banquet Settings</h1>
+              <p className="text-[12.5px] text-[#6E655A] mt-0.5">Configure booking rules, operational policies, financial preferences and banquet catalogs.</p>
+            </div>
+            <button type="button" onClick={handleSave} className="h-9 px-4 rounded-xl bg-[#231C13] hover:bg-[#3A2E20] text-white text-[12.5px] font-semibold transition">
+              Save Settings
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl border border-[#E9E2D8] px-3 pt-2 flex items-center gap-1 overflow-x-auto subtle-scroll shadow-[0_1px_2px_rgba(26,21,13,0.03)]">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`px-3.5 pb-2.5 pt-1 text-[12.5px] font-semibold border-b-2 whitespace-nowrap transition ${
+                  activeTab === t.id ? "border-[#231C13] text-[#1A150D]" : "border-transparent text-[#6E655A] hover:text-[#1A150D]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSave} className="space-y-4 text-[12.5px] text-[#1A150D]">
+            {activeTab === "booking" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                {/* Section 1: Booking Policies */}
+                <div className="bg-white rounded-xl border border-[#E9E2D8] p-6 shadow-[0_1px_2px_rgba(26,21,13,0.03)] space-y-4">
+                  <div className="border-b border-[#F2ECE2] pb-2.5">
+                    <h2 className="text-[14.5px] font-bold text-[#1A150D]">Booking Policies</h2>
+                    <p className="text-[11.5px] text-[#6E655A] mt-0.5">Default hold validity, quotation expiry, advance deposit and confirmation rules.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Default Hold Duration (days)</label>
+                      <input type="number" min="1" value={defaultHoldDays} onChange={(e) => setDefaultHoldDays(Math.max(1, Number(e.target.value) || 1))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Number of days a tentative venue hold remains valid. Populates hold expiry date without auto-changing status.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Quotation Validity (days)</label>
+                      <input type="number" min="1" value={quotationValidityDays} onChange={(e) => setQuotationValidityDays(Math.max(1, Number(e.target.value) || 1))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Number of days a generated quotation remains valid before expiry.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Default Advance Payment (%)</label>
+                      <input type="number" min="0" max="100" value={defaultAdvancePct} onChange={(e) => setDefaultAdvancePct(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Suggested advance payment percentage for new bookings.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Booking Confirmation Rule</label>
+                      <select value={confirmationRule} onChange={(e) => setConfirmationRule(e.target.value)} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 font-medium">
+                        <option value="Payment Required">Payment Required</option>
+                        <option value="Manual Confirmation">Manual Confirmation</option>
+                        <option value="No Payment Restriction">No Payment Restriction</option>
+                      </select>
+                      <p className="text-[11px] text-[#7A7165] mt-1">Controls whether payment is required before moving a booking to Confirmed.</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 2: Operational Policies */}
+                <div className="bg-white rounded-xl border border-[#E9E2D8] p-6 shadow-[0_1px_2px_rgba(26,21,13,0.03)] space-y-4">
+                  <div className="border-b border-[#F2ECE2] pb-2.5">
+                    <h2 className="text-[14.5px] font-bold text-[#1A150D]">Operational Policies</h2>
+                    <p className="text-[11.5px] text-[#6E655A] mt-0.5">Default venue turnaround, setup/cleanup buffers and event duration (can be overridden per venue).</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Venue Turnover Buffer (minutes)</label>
+                      <input type="number" min="0" step="15" value={turnoverBufferMin} onChange={(e) => setTurnoverBufferMin(Math.max(0, Number(e.target.value) || 0))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Minimum gap between consecutive events in the same venue.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Setup Buffer (minutes)</label>
+                      <input type="number" min="0" step="15" value={setupBufferMin} onChange={(e) => setSetupBufferMin(Math.max(0, Number(e.target.value) || 0))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Pre-event preparation time reserved for stage, seating and AV setup.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Cleanup Buffer (minutes)</label>
+                      <input type="number" min="0" step="15" value={cleanupBufferMin} onChange={(e) => setCleanupBufferMin(Math.max(0, Number(e.target.value) || 0))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Post-event teardown and housekeeping buffer time.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Default Event Duration (hours)</label>
+                      <input type="number" min="1" max="24" value={defaultEventHours} onChange={(e) => setDefaultEventHours(Math.max(1, Number(e.target.value) || 1))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Standard duration pre-filled when creating a new event booking.</p>
+                    </div>
+                  </div>
+                </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button type="submit" className="h-9 px-5 rounded-xl bg-[#231C13] hover:bg-[#3A2E20] text-white text-[12.5px] font-semibold transition">
+                    Save Changes
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "financial" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                {/* 1. Tax Configuration */}
+                <div className="bg-white rounded-xl border border-[#E9E2D8] p-6 shadow-[0_1px_2px_rgba(26,21,13,0.03)] space-y-4">
+                  <div className="border-b border-[#F2ECE2] pb-2.5">
+                    <h2 className="text-[14.5px] font-bold text-[#1A150D]">1. Tax Configuration</h2>
+                    <p className="text-[11.5px] text-[#6E655A] mt-0.5">Banquet-specific tax defaults referencing the Room PMS GST engine.</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#EFE8DC] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <div>
+                      <span className="text-[#7A7165] font-semibold">Existing PMS GST Reference: </span>
+                      <span className="font-bold text-[#1A150D]">{taxConfig?.ruleName || "GST Hospitality Composite (Configured)"}</span>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#E2D9CB] text-[11px] font-semibold text-[#8A6529]">
+                      {taxConfig?.splitGstIntoCgstSgst !== false ? "CGST / SGST Split Active" : "Combined GST"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Default Tax Applicability</label>
+                      <select value={taxApplicability} onChange={(e) => setTaxApplicability(e.target.value)} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 font-medium">
+                        <option value="Taxable">Taxable (Standard PMS GST)</option>
+                        <option value="Exempt">Tax-Exempt / Zero-Rated</option>
+                      </select>
+                      <p className="text-[11px] text-[#7A7165] mt-1">Default tax treatment applied to new banquet bookings.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Pricing Mode</label>
+                      <select value={pricingTaxMode} onChange={(e) => setPricingTaxMode(e.target.value)} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 font-medium">
+                        <option value="Tax-Exclusive">Tax-Exclusive (GST added on top)</option>
+                        <option value="Tax-Inclusive">Tax-Inclusive (GST included in rate)</option>
+                      </select>
+                      <p className="text-[11px] text-[#7A7165] mt-1">Individual bookings can override this if permitted.</p>
+                    </div>
+                  </div>
+                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#FAF8F5] border border-[#EFE8DC] cursor-pointer">
+                    <div>
+                      <p className="font-semibold text-[#1A150D]">Allow Banquet-Specific Tax Override</p>
+                      <p className="text-[11px] text-[#6E655A]">Permit managers to override default GST rates on individual banquet charges.</p>
+                    </div>
+                    <input type="checkbox" checked={allowBanquetTaxOverride} onChange={(e) => setAllowBanquetTaxOverride(e.target.checked)} className="w-4 h-4 accent-[#231C13]" />
+                  </label>
+                </div>
+
+                {/* 2. Payment Preferences */}
+                <div className="bg-white rounded-xl border border-[#E9E2D8] p-6 shadow-[0_1px_2px_rgba(26,21,13,0.03)] space-y-4">
+                  <div className="border-b border-[#F2ECE2] pb-2.5">
+                    <h2 className="text-[14.5px] font-bold text-[#1A150D]">2. Payment Preferences</h2>
+                    <p className="text-[11.5px] text-[#6E655A] mt-0.5">Default advance deposit rules and accepted payment channels (INR ₹).</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Default Advance Payment (%)</label>
+                      <input type="number" min="0" max="100" value={advancePercent} onChange={(e) => setAdvancePercent(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Default deposit percentage suggested at booking confirmation.</p>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Minimum Advance Amount (₹)</label>
+                      <input type="number" min="0" step="500" value={minAdvanceAmount} onChange={(e) => setMinAdvanceAmount(Math.max(0, Number(e.target.value) || 0))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                      <p className="text-[11px] text-[#7A7165] mt-1">Minimum floor amount in INR (₹) for advance collection.</p>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-2">Accepted Payment Methods</label>
+                    <div className="flex flex-wrap gap-2">
+                      {["Cash", "UPI", "Credit/Debit Card", "Bank Transfer"].map((m) => {
+                        const checked = acceptedMethods.includes(m);
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => toggleAcceptedMethod(m)}
+                            className={`px-3 py-1.5 rounded-lg border text-[12px] font-semibold transition ${
+                              checked ? "bg-[#231C13] border-[#231C13] text-white" : "bg-[#FAF8F5] border-[#E2D9CB] text-[#4D4439]"
+                            }`}
+                          >
+                            {checked ? "✓ " : ""}{m}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                </div>
+
+                {/* 3. Cancellation & Charges */}
+                <div className="bg-white rounded-xl border border-[#E9E2D8] p-6 shadow-[0_1px_2px_rgba(26,21,13,0.03)] space-y-4">
+                  <div className="border-b border-[#F2ECE2] pb-2.5">
+                    <h2 className="text-[14.5px] font-bold text-[#1A150D]">3. Cancellation &amp; Charges</h2>
+                    <p className="text-[11.5px] text-[#6E655A] mt-0.5">Default cancellation fee structure and refund policy reference.</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Cancellation Charge Type</label>
+                      <select value={cancelChargeType} onChange={(e) => setCancelChargeType(e.target.value)} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 font-medium">
+                        <option value="Percentage">Percentage (%)</option>
+                        <option value="Fixed Amount">Fixed Amount (₹)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">
+                        Cancellation Charge Value ({cancelChargeType === "Percentage" ? "%" : "₹"})
+                      </label>
+                      <input type="number" min="0" value={cancelChargeValue} onChange={(e) => setCancelChargeValue(Math.max(0, Number(e.target.value) || 0))} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                    </div>
+                    <div>
+                      <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Refund Policy Reference</label>
+                      <input value={refundPolicyRef} onChange={(e) => setRefundPolicyRef(e.target.value)} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button type="submit" className="h-9 px-5 rounded-xl bg-[#231C13] hover:bg-[#3A2E20] text-white text-[12.5px] font-semibold transition">
+                    Save Changes
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "catalog" && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {catalogGroups.map((grp) => (
+                    <div key={grp.id} className="bg-white rounded-xl border border-[#E9E2D8] p-5 shadow-[0_1px_2px_rgba(26,21,13,0.03)] space-y-3">
+                      <div className="flex items-center justify-between gap-2 border-b border-[#F2ECE2] pb-2.5">
+                        <div>
+                          <h3 className="text-[14px] font-bold text-[#1A150D]">{grp.title}</h3>
+                          <p className="text-[11px] text-[#7A7165] tabular-nums">{grp.items.filter((i) => i.active).length} active · {grp.items.length} total</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => { setAddingGroupId(grp.id); setNewCatName(""); setCatalogError(""); }}
+                          className="h-7 px-2.5 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] hover:border-[#AD8645] text-[11.5px] font-semibold text-[#1A150D] inline-flex items-center gap-1"
+                        >
+                          <Icon name="Plus" className="w-3 h-3" />
+                          <span>Add Custom</span>
+                        </button>
+                      </div>
+
+                      {addingGroupId === grp.id && (
+                        <div className="p-3 rounded-lg bg-[#FAF8F5] border border-[#E2D9CB] space-y-2">
+                          <div className="flex items-center gap-2">
+                            <input
+                              value={newCatName}
+                              onChange={(e) => { setNewCatName(e.target.value); setCatalogError(""); }}
+                              placeholder="Category Name"
+                              className="flex-1 h-8 rounded-lg border border-[#D9C8AA] bg-white px-2.5 text-[12px]"
+                            />
+                            <button type="button" onClick={() => handleAddCatalogItem(grp.id)} className="h-8 px-3 rounded-lg bg-[#231C13] text-white text-[11.5px] font-semibold">Save</button>
+                            <button type="button" onClick={() => { setAddingGroupId(null); setCatalogError(""); }} className="h-8 px-2.5 rounded-lg border border-[#DCD3C4] bg-white text-[11.5px] font-semibold text-[#4D4439]">Cancel</button>
+                          </div>
+                          {catalogError && <p className="text-[11px] text-rose-700 font-medium">{catalogError}</p>}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap gap-2">
+                        {grp.items.map((item) => {
+                          const isEditing = editingChip && editingChip.groupId === grp.id && editingChip.itemId === item.id;
+                          if (isEditing) {
+                            return (
+                              <div key={item.id} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#AD8645] bg-[#FAF4E8]">
+                                <input
+                                  value={editingChip.value}
+                                  onChange={(e) => setEditingChip({ ...editingChip, value: e.target.value })}
+                                  className="w-32 h-6 rounded border border-[#D9C8AA] bg-white px-1.5 text-[11.5px]"
+                                />
+                                <button type="button" onClick={handleSaveRenameChip} className="text-[11px] font-semibold text-emerald-700 px-1">Save</button>
+                                <button type="button" onClick={() => setEditingChip(null)} className="text-[11px] font-semibold text-[#6E655A] px-1">Cancel</button>
+                              </div>
+                            );
+                          }
+                          return (
+                            <div
+                              key={item.id}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[12px] transition ${
+                                item.active
+                                  ? "bg-[#FAF8F5] border-[#E2D9CB] text-[#1A150D]"
+                                  : "bg-stone-100 border-stone-200 text-[#8C8477] opacity-75"
+                              }`}
+                            >
+                              <span className={`font-medium ${!item.active ? "line-through" : ""}`}>{item.name}</span>
+                              <button
+                                type="button"
+                                title="Rename"
+                                onClick={() => setEditingChip({ groupId: grp.id, itemId: item.id, value: item.name })}
+                                className="text-[#7A7165] hover:text-[#1A150D] p-0.5"
+                              >
+                                <Icon name="Edit3" className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                title={item.active ? "Deactivate" : "Activate"}
+                                onClick={() => handleToggleCatalogItem(grp.id, item.id)}
+                                className="text-[10.5px] font-semibold text-[#8A6529] hover:text-[#1A150D] px-1"
+                              >
+                                {item.active ? "Pause" : "Activate"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "notifications" && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-[14px] font-bold text-[#1A150D]">Notification &amp; Alert Rules</h2>
+                  <p className="text-[11.5px] text-[#6E655A]">Manage automated reminders for holds, payments and event readiness.</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Hold Expiry Alert (Hours Before)</label>
+                    <input type="number" min="1" value={holdAlertHours} onChange={(e) => setHoldAlertHours(Number(e.target.value) || 0)} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                  </div>
+                  <div>
+                    <label className="block text-[11.5px] font-semibold text-[#5B5247] mb-1">Payment Due Reminder (Days Before)</label>
+                    <input type="number" min="0" value={paymentReminderDays} onChange={(e) => setPaymentReminderDays(Number(e.target.value) || 0)} className="w-full h-9 rounded-lg border border-[#E2D9CB] bg-[#FAF8F5] px-3 tabular-nums" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#FAF8F5] border border-[#EFE8DC] cursor-pointer">
+                    <div>
+                      <p className="font-semibold text-[#1A150D]">Client Booking Confirmations</p>
+                      <p className="text-[11px] text-[#6E655A]">Send automated email/WhatsApp confirmation on Confirmed status.</p>
+                    </div>
+                    <input type="checkbox" checked={sendClientConfirmation} onChange={(e) => setSendClientConfirmation(e.target.checked)} className="w-4 h-4 accent-[#231C13]" />
+                  </label>
+                  <label className="flex items-center justify-between p-3.5 rounded-xl bg-[#FAF8F5] border border-[#EFE8DC] cursor-pointer">
+                    <div>
+                      <p className="font-semibold text-[#1A150D]">Internal BEO Readiness Alerts</p>
+                      <p className="text-[11px] text-[#6E655A]">Notify department leads when operational tasks are pending.</p>
+                    </div>
+                    <input type="checkbox" checked={sendBeoAlerts} onChange={(e) => setSendBeoAlerts(e.target.checked)} className="w-4 h-4 accent-[#231C13]" />
+                  </label>
+                </div>
+              </div>
+            )}
+          </form>
+        </div>
+      );
+    }
+
     function App() {
       const [activeView, setActiveView] = useState("overview");
       const [viewHistory, setViewHistory] = useState([]);
@@ -13403,6 +13890,10 @@
 
               {activeView === "reports" && (
                 <ReportsView bookings={bookings} venues={venues} packages={packages} offerings={offerings} canGoBack={false} onBack={handleBack} onShowToast={showToast} />
+              )}
+
+              {activeView === "settings" && (
+                <SettingsView taxConfig={taxConfig} onShowToast={showToast} />
               )}
             </main>
           </div>
